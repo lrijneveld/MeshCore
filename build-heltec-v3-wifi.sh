@@ -39,7 +39,7 @@ ensure_platformio() {
 
 usage() {
   cat <<EOF
-Usage: $0 --ssid <ssid> --password <password> [--version <version>]
+Usage: $0 --ssid <ssid> --password <password> [options]
 
 Build Heltec_v3 WiFi companion firmware with custom WiFi credentials.
 
@@ -49,11 +49,17 @@ Required arguments:
 
 Optional arguments:
   --version <version>   Firmware version (default: "dev")
+  --ip <ip>             Static IP address (enables static IP mode)
+  --netmask <netmask>   Subnet mask (required if --ip is set)
+  --gateway <gateway>   Gateway address (required if --ip is set)
+  --dns <dns>           DNS server address (required if --ip is set)
   -h, --help            Show this help message
 
-Example:
+Example (DHCP):
   $0 --ssid "MyNetwork" --password "MyPassword123"
-  $0 --ssid "MyNetwork" --password "MyPassword123" --version "v1.0.0"
+
+Example (Static IP):
+  $0 --ssid "MyNetwork" --password "MyPassword123" --ip "192.168.1.100" --netmask "255.255.255.0" --gateway "192.168.1.1" --dns "8.8.8.8"
 EOF
 }
 
@@ -61,6 +67,10 @@ EOF
 WIFI_SSID=""
 WIFI_PASSWORD=""
 FIRMWARE_VERSION="dev"
+STATIC_IP=""
+NETMASK=""
+GATEWAY=""
+DNS=""
 
 while [[ $# -gt 0 ]]; do
   case $1 in
@@ -74,6 +84,22 @@ while [[ $# -gt 0 ]]; do
       ;;
     --version)
       FIRMWARE_VERSION="$2"
+      shift 2
+      ;;
+    --ip)
+      STATIC_IP="$2"
+      shift 2
+      ;;
+    --netmask)
+      NETMASK="$2"
+      shift 2
+      ;;
+    --gateway)
+      GATEWAY="$2"
+      shift 2
+      ;;
+    --dns)
+      DNS="$2"
       shift 2
       ;;
     -h|--help)
@@ -101,6 +127,30 @@ if [ -z "$WIFI_PASSWORD" ]; then
   exit 1
 fi
 
+# Validate static IP configuration (if any static IP option is set, all must be set)
+if [ -n "$STATIC_IP" ] || [ -n "$NETMASK" ] || [ -n "$GATEWAY" ] || [ -n "$DNS" ]; then
+  if [ -z "$STATIC_IP" ]; then
+    echo "Error: --ip is required when using static IP configuration"
+    usage
+    exit 1
+  fi
+  if [ -z "$NETMASK" ]; then
+    echo "Error: --netmask is required when using static IP configuration"
+    usage
+    exit 1
+  fi
+  if [ -z "$GATEWAY" ]; then
+    echo "Error: --gateway is required when using static IP configuration"
+    usage
+    exit 1
+  fi
+  if [ -z "$DNS" ]; then
+    echo "Error: --dns is required when using static IP configuration"
+    usage
+    exit 1
+  fi
+fi
+
 # Ensure PlatformIO is installed
 ensure_platformio
 
@@ -125,11 +175,27 @@ echo "=========================================="
 echo "SSID: ${WIFI_SSID}"
 echo "Version: ${FIRMWARE_VERSION_STRING}"
 echo "Build Date: ${FIRMWARE_BUILD_DATE}"
+if [ -n "$STATIC_IP" ]; then
+  echo "IP Mode: Static"
+  echo "  IP: ${STATIC_IP}"
+  echo "  Netmask: ${NETMASK}"
+  echo "  Gateway: ${GATEWAY}"
+  echo "  DNS: ${DNS}"
+else
+  echo "IP Mode: DHCP"
+fi
 echo "=========================================="
 
 # Set build flags with custom WiFi credentials
 # These will override the defaults in platformio.ini
-export PLATFORMIO_BUILD_FLAGS="-DWIFI_SSID='\"${WIFI_SSID}\"' -DWIFI_PWD='\"${WIFI_PASSWORD}\"' -DFIRMWARE_BUILD_DATE='\"${FIRMWARE_BUILD_DATE}\"' -DFIRMWARE_VERSION='\"${FIRMWARE_VERSION_STRING}\"'"
+BUILD_FLAGS="-DWIFI_SSID='\"${WIFI_SSID}\"' -DWIFI_PWD='\"${WIFI_PASSWORD}\"' -DFIRMWARE_BUILD_DATE='\"${FIRMWARE_BUILD_DATE}\"' -DFIRMWARE_VERSION='\"${FIRMWARE_VERSION_STRING}\"'"
+
+# Add static IP flags if configured
+if [ -n "$STATIC_IP" ]; then
+  BUILD_FLAGS="${BUILD_FLAGS} -DWIFI_STATIC_IP='\"${STATIC_IP}\"' -DWIFI_NETMASK='\"${NETMASK}\"' -DWIFI_GATEWAY='\"${GATEWAY}\"' -DWIFI_DNS='\"${DNS}\"'"
+fi
+
+export PLATFORMIO_BUILD_FLAGS="${BUILD_FLAGS}"
 
 echo "Build flags: ${PLATFORMIO_BUILD_FLAGS}"
 echo ""

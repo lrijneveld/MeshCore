@@ -194,6 +194,14 @@ void setup() {
   );
 
 #ifdef WIFI_SSID
+  #ifdef WIFI_STATIC_IP
+    IPAddress staticIP, gateway, subnet, dns;
+    staticIP.fromString(WIFI_STATIC_IP);
+    gateway.fromString(WIFI_GATEWAY);
+    subnet.fromString(WIFI_NETMASK);
+    dns.fromString(WIFI_DNS);
+    WiFi.config(staticIP, gateway, subnet, dns);
+  #endif
   WiFi.begin(WIFI_SSID, WIFI_PWD);
   serial_interface.begin(TCP_PORT);
 #elif defined(BLE_PIN_CODE)
