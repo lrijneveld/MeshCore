@@ -6,6 +6,37 @@
 
 set -e
 
+# Ensure ~/.local/bin is in PATH (where pip installs binaries)
+export PATH="$HOME/.local/bin:$PATH"
+
+# Check and install PlatformIO if needed
+ensure_platformio() {
+  if command -v pio &> /dev/null; then
+    return 0
+  fi
+
+  echo "PlatformIO not found. Installing..."
+
+  # Check if pip is available
+  if command -v pip3 &> /dev/null; then
+    pip3 install --user platformio
+  elif command -v pip &> /dev/null; then
+    pip install --user platformio
+  else
+    echo "Error: pip not found. Please install Python and pip first."
+    exit 1
+  fi
+
+  # Verify installation
+  if ! command -v pio &> /dev/null; then
+    echo "Error: PlatformIO installation failed or 'pio' not found in PATH."
+    echo "Try running: export PATH=\"\$HOME/.local/bin:\$PATH\""
+    exit 1
+  fi
+
+  echo "PlatformIO installed successfully."
+}
+
 usage() {
   cat <<EOF
 Usage: $0 --ssid <ssid> --password <password> [--version <version>]
@@ -69,6 +100,9 @@ if [ -z "$WIFI_PASSWORD" ]; then
   usage
   exit 1
 fi
+
+# Ensure PlatformIO is installed
+ensure_platformio
 
 # Build target
 BUILD_TARGET="Heltec_v3_companion_radio_wifi"
