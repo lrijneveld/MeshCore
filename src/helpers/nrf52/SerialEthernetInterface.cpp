@@ -47,19 +47,27 @@ void SerialEthernetInterface::begin(int port) {
   ETH_DEBUG_PRINTLN("MAC %02X:%02X:%02X:%02X:%02X:%02X",
                     _mac[0], _mac[1], _mac[2], _mac[3], _mac[4], _mac[5]);
 
-  // Force the W5100S to initialize (a fast-fail DHCP call just runs W5100.init(),
-  // which is idempotent). Without this, both static begin() and DHCP begin() bail
-  // out early via `if (W5100.init() == 0) return;` when the chip isn't ready yet,
-  // and never apply the address. Then wait for the PHY to link up before applying
-  // config, so we don't configure before auto-negotiation / switch port is ready.
+#ifdef ETH_STATIC_IP
+  // Static: NEVER start the DHCP client, or it would later overwrite the static IP
+  // (via Ethernet.maintain()). Just apply the static config, retrying until the chip
+  // has initialized (the lib's static begin() bails early if W5100.init() isn't ready).
+  for (int i = 0; i < 25 && Ethernet.localIP() == IPAddress(0, 0, 0, 0); i++) {
+    configureNetwork();
+    if (Ethernet.localIP() != IPAddress(0, 0, 0, 0)) break;
+    delay(200);
+  }
+#else
+  // DHCP: force the W5100S to initialize (a fast-fail DHCP call just runs W5100.init(),
+  // which is idempotent), wait for the PHY to link up (so we don't request a lease
+  // before auto-negotiation / the switch port is ready), then request the lease.
   Ethernet.begin(_mac, 1000, 1000);
   ETH_DEBUG_PRINTLN("waiting for link...");
   unsigned long t0 = millis();
   while (Ethernet.linkStatus() != LinkON && (millis() - t0) < 12000) {
     delay(200);
   }
-
   configureNetwork();
+#endif
   _last_dhcp_retry = millis();
 
   logStatus();
@@ -164,11 +172,14 @@ void SerialEthernetInterface::resetReceivedFrameHeader() {
 size_t SerialEthernetInterface::checkRecvFrame(uint8_t dest[]) {
   if (server == NULL) return 0;
 
-  // renew the DHCP lease periodically (no-op when statically configured)
+#ifndef ETH_STATIC_IP
+  // renew the DHCP lease periodically (only meaningful for DHCP builds; must not
+  // run for static, or the DHCP client would take over and replace the static IP)
   if (millis() - _last_maintain > ETH_MAINTAIN_INTERVAL) {
     Ethernet.maintain();
     _last_maintain = millis();
   }
+#endif
 
   // If link is up but we still have no address, re-apply config. Handles late
   // link-up, a static IP that didn't take because the chip wasn't ready at boot,
