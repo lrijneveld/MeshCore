@@ -43,6 +43,8 @@ class SerialEthernetInterface : public BaseSerialInterface {
   unsigned long _last_write;
   unsigned long _last_maintain;
   unsigned long _last_status;
+  unsigned long _last_dhcp_retry;
+  uint8_t _mac[6];
 
   EthernetServer* server;
   EthernetClient client;
@@ -67,7 +69,8 @@ class SerialEthernetInterface : public BaseSerialInterface {
 
   void clearBuffers() { recv_queue_len = 0; send_queue_len = 0; }
   void getMacAddress(uint8_t mac[6]);
-  void logStatus();   // prints chip / link / IP status (called at boot and periodically)
+  void configureNetwork();   // (re)applies static IP or requests a DHCP lease
+  void logStatus();          // prints chip / link / IP status (called at boot and periodically)
 
 public:
   SerialEthernetInterface() : server(NULL), client(EthernetClient()) {
@@ -76,6 +79,8 @@ public:
     _last_write = 0;
     _last_maintain = 0;
     _last_status = 0;
+    _last_dhcp_retry = 0;
+    memset(_mac, 0, sizeof(_mac));
     send_queue_len = recv_queue_len = 0;
     received_frame_header.type = 0;
     received_frame_header.length = 0;

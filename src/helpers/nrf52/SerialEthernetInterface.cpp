@@ -9,6 +9,8 @@ static SPIClass eth_spi(ETH_SPI_PERIPH, ETH_SPI_MISO, ETH_SPI_SCK, ETH_SPI_MOSI)
 #define ETH_MAINTAIN_INTERVAL  30000
 // Re-emit link/IP status this often so a serial terminal attached at any moment sees it
 #define ETH_STATUS_INTERVAL    5000
+// Retry DHCP this often while link is up but no address has been acquired
+#define ETH_DHCP_RETRY_INTERVAL  20000
 
 void SerialEthernetInterface::getMacAddress(uint8_t mac[6]) {
   // derive a stable, locally-administered MAC from the nRF52 factory device id
@@ -41,25 +43,24 @@ void SerialEthernetInterface::begin(int port) {
   eth_spi.begin();
   Ethernet.init(eth_spi, ETH_CS_PIN);
 
-  uint8_t mac[6];
-  getMacAddress(mac);
+  getMacAddress(_mac);
   ETH_DEBUG_PRINTLN("MAC %02X:%02X:%02X:%02X:%02X:%02X",
-                    mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+                    _mac[0], _mac[1], _mac[2], _mac[3], _mac[4], _mac[5]);
 
-#ifdef ETH_STATIC_IP
-  IPAddress ip, gateway, subnet, dns;
-  ip.fromString(ETH_STATIC_IP);
-  gateway.fromString(ETH_GATEWAY);
-  subnet.fromString(ETH_NETMASK);
-  dns.fromString(ETH_DNS);
-  Ethernet.begin(mac, ip, dns, gateway, subnet);
-  ETH_DEBUG_PRINTLN("static IP %s", ETH_STATIC_IP);
-#else
-  ETH_DEBUG_PRINTLN("requesting DHCP lease...");
-  if (Ethernet.begin(mac) == 0) {
-    ETH_DEBUG_PRINTLN("DHCP failed (check cable/link)");
+  // Force the W5100S to initialize (a fast-fail DHCP call just runs W5100.init(),
+  // which is idempotent). Without this, both static begin() and DHCP begin() bail
+  // out early via `if (W5100.init() == 0) return;` when the chip isn't ready yet,
+  // and never apply the address. Then wait for the PHY to link up before applying
+  // config, so we don't configure before auto-negotiation / switch port is ready.
+  Ethernet.begin(_mac, 1000, 1000);
+  ETH_DEBUG_PRINTLN("waiting for link...");
+  unsigned long t0 = millis();
+  while (Ethernet.linkStatus() != LinkON && (millis() - t0) < 12000) {
+    delay(200);
   }
-#endif
+
+  configureNetwork();
+  _last_dhcp_retry = millis();
 
   logStatus();
 
@@ -67,6 +68,25 @@ void SerialEthernetInterface::begin(int port) {
   server = new EthernetServer(port);
   server->begin();
   ETH_DEBUG_PRINTLN("TCP server listening on port %d", port);
+}
+
+// (Re)applies the network configuration. For static builds this writes the IP to
+// the chip; for DHCP it requests a lease. Safe to call repeatedly (used for retries).
+void SerialEthernetInterface::configureNetwork() {
+#ifdef ETH_STATIC_IP
+  IPAddress ip, gateway, subnet, dns;
+  ip.fromString(ETH_STATIC_IP);
+  gateway.fromString(ETH_GATEWAY);
+  subnet.fromString(ETH_NETMASK);
+  dns.fromString(ETH_DNS);
+  Ethernet.begin(_mac, ip, dns, gateway, subnet);
+  ETH_DEBUG_PRINTLN("applied static IP %s", ETH_STATIC_IP);
+#else
+  ETH_DEBUG_PRINTLN("requesting DHCP lease...");
+  if (Ethernet.begin(_mac, 15000) == 0) {
+    ETH_DEBUG_PRINTLN("DHCP failed (will retry while link is up)");
+  }
+#endif
 }
 
 // Prints chip-detection, cable-link and IP status. Also reprinted periodically
@@ -148,6 +168,17 @@ size_t SerialEthernetInterface::checkRecvFrame(uint8_t dest[]) {
   if (millis() - _last_maintain > ETH_MAINTAIN_INTERVAL) {
     Ethernet.maintain();
     _last_maintain = millis();
+  }
+
+  // If link is up but we still have no address, re-apply config. Handles late
+  // link-up, a static IP that didn't take because the chip wasn't ready at boot,
+  // and managed switches that block the port (STP) for ~30s after link-up.
+  if (Ethernet.localIP() == IPAddress(0, 0, 0, 0)
+      && Ethernet.linkStatus() == LinkON
+      && (millis() - _last_dhcp_retry) > ETH_DHCP_RETRY_INTERVAL) {
+    ETH_DEBUG_PRINTLN("no address yet, re-applying network config...");
+    configureNetwork();
+    _last_dhcp_retry = millis();
   }
 
 #if ETH_DEBUG_LOGGING
