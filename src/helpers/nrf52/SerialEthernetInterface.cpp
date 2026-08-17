@@ -54,6 +54,30 @@ void SerialEthernetInterface::begin(int port) {
   }
 #endif
 
+  // Diagnostics: was the chip detected on SPI? is the cable linked? what IP?
+  switch (Ethernet.hardwareStatus()) {
+    case EthernetNoHardware:
+      ETH_DEBUG_PRINTLN("W5100S NOT detected on SPI (check CS=%d / IO slot / power)", ETH_CS_PIN);
+      break;
+    case EthernetW5100S:
+      ETH_DEBUG_PRINTLN("W5100S detected"); break;
+    default:
+      ETH_DEBUG_PRINTLN("Ethernet chip detected (type=%d)", (int)Ethernet.hardwareStatus());
+  }
+  if (Ethernet.linkStatus() == LinkOFF) {
+    ETH_DEBUG_PRINTLN("Link DOWN (no cable / no PoE link)");
+  } else if (Ethernet.linkStatus() == LinkON) {
+    ETH_DEBUG_PRINTLN("Link UP");
+  }
+  {
+    IPAddress ip = Ethernet.localIP();
+    IPAddress gw = Ethernet.gatewayIP();
+    IPAddress sn = Ethernet.subnetMask();
+    ETH_DEBUG_PRINTLN("IP %d.%d.%d.%d  GW %d.%d.%d.%d  MASK %d.%d.%d.%d",
+                      ip[0], ip[1], ip[2], ip[3], gw[0], gw[1], gw[2], gw[3],
+                      sn[0], sn[1], sn[2], sn[3]);
+  }
+
   if (server) delete server;
   server = new EthernetServer(port);
   server->begin();
