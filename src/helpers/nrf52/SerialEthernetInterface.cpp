@@ -1,6 +1,10 @@
 #include "SerialEthernetInterface.h"
 #include <SPI.h>
 
+// Dedicated SPI bus for the W5100S on the WisBlock IO slot. Must be separate from
+// the default `SPI`, which the LoRa radio remaps onto the SX1262 pins.
+static SPIClass eth_spi(ETH_SPI_PERIPH, ETH_SPI_MISO, ETH_SPI_SCK, ETH_SPI_MOSI);
+
 // DHCP leases are renewed roughly every 30s via Ethernet.maintain()
 #define ETH_MAINTAIN_INTERVAL  30000
 // Re-emit link/IP status this often so a serial terminal attached at any moment sees it
@@ -31,10 +35,11 @@ void SerialEthernetInterface::begin(int port) {
   digitalWrite(ETH_RESET_PIN, HIGH);
   delay(50);
 
+  // Use our dedicated IO-slot SPI bus (NOT the default `SPI`, which the radio owns).
   // NOTE: the RAK13800-W5100S lib only implements the (SPIClass&, cs) overload of
-  // init(); the single-arg init(cs) is declared but never defined. Use the default
-  // SPI bus, which on the RAK4631 is the WisBlock IO-slot bus the RAK13800 sits on.
-  Ethernet.init(SPI, ETH_CS_PIN);
+  // init(); the single-arg init(cs) is declared but never defined.
+  eth_spi.begin();
+  Ethernet.init(eth_spi, ETH_CS_PIN);
 
   uint8_t mac[6];
   getMacAddress(mac);

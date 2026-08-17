@@ -21,6 +21,22 @@
   #define ETH_CS_PIN WB_SPI_CS      // SPI chip-select on the IO slot
 #endif
 
+// The LoRa radio hijacks the default Arduino `SPI` object (it calls setPins() to
+// move it onto the SX1262 pins), so the W5100S needs its OWN SPI peripheral on the
+// WisBlock IO-slot pins. NRF_SPIM2 is free on the RAK4631 (default SPI = SPIM3).
+#ifndef ETH_SPI_PERIPH
+  #define ETH_SPI_PERIPH NRF_SPIM2
+#endif
+#ifndef ETH_SPI_MISO
+  #define ETH_SPI_MISO WB_SPI_MISO  // 29
+#endif
+#ifndef ETH_SPI_SCK
+  #define ETH_SPI_SCK WB_SPI_CLK    // 3
+#endif
+#ifndef ETH_SPI_MOSI
+  #define ETH_SPI_MOSI WB_SPI_MOSI  // 30
+#endif
+
 class SerialEthernetInterface : public BaseSerialInterface {
   bool deviceConnected;
   bool _isEnabled;
