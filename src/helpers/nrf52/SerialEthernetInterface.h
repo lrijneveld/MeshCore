@@ -26,6 +26,7 @@ class SerialEthernetInterface : public BaseSerialInterface {
   bool _isEnabled;
   unsigned long _last_write;
   unsigned long _last_maintain;
+  unsigned long _last_status;
 
   EthernetServer* server;
   EthernetClient client;
@@ -50,6 +51,7 @@ class SerialEthernetInterface : public BaseSerialInterface {
 
   void clearBuffers() { recv_queue_len = 0; send_queue_len = 0; }
   void getMacAddress(uint8_t mac[6]);
+  void logStatus();   // prints chip / link / IP status (called at boot and periodically)
 
 public:
   SerialEthernetInterface() : server(NULL), client(EthernetClient()) {
@@ -57,6 +59,7 @@ public:
     _isEnabled = false;
     _last_write = 0;
     _last_maintain = 0;
+    _last_status = 0;
     send_queue_len = recv_queue_len = 0;
     received_frame_header.type = 0;
     received_frame_header.length = 0;

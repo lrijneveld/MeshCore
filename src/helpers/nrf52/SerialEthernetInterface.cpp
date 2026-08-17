@@ -3,6 +3,8 @@
 
 // DHCP leases are renewed roughly every 30s via Ethernet.maintain()
 #define ETH_MAINTAIN_INTERVAL  30000
+// Re-emit link/IP status this often so a serial terminal attached at any moment sees it
+#define ETH_STATUS_INTERVAL    5000
 
 void SerialEthernetInterface::getMacAddress(uint8_t mac[6]) {
   // derive a stable, locally-administered MAC from the nRF52 factory device id
@@ -54,7 +56,18 @@ void SerialEthernetInterface::begin(int port) {
   }
 #endif
 
-  // Diagnostics: was the chip detected on SPI? is the cable linked? what IP?
+  logStatus();
+
+  if (server) delete server;
+  server = new EthernetServer(port);
+  server->begin();
+  ETH_DEBUG_PRINTLN("TCP server listening on port %d", port);
+}
+
+// Prints chip-detection, cable-link and IP status. Also reprinted periodically
+// from checkRecvFrame() so a serial terminal attached at any time (after the
+// USB CDC re-enumerates on reset) still sees the current state.
+void SerialEthernetInterface::logStatus() {
   switch (Ethernet.hardwareStatus()) {
     case EthernetNoHardware:
       ETH_DEBUG_PRINTLN("W5100S NOT detected on SPI (check CS=%d / IO slot / power)", ETH_CS_PIN);
@@ -69,19 +82,12 @@ void SerialEthernetInterface::begin(int port) {
   } else if (Ethernet.linkStatus() == LinkON) {
     ETH_DEBUG_PRINTLN("Link UP");
   }
-  {
-    IPAddress ip = Ethernet.localIP();
-    IPAddress gw = Ethernet.gatewayIP();
-    IPAddress sn = Ethernet.subnetMask();
-    ETH_DEBUG_PRINTLN("IP %d.%d.%d.%d  GW %d.%d.%d.%d  MASK %d.%d.%d.%d",
-                      ip[0], ip[1], ip[2], ip[3], gw[0], gw[1], gw[2], gw[3],
-                      sn[0], sn[1], sn[2], sn[3]);
-  }
-
-  if (server) delete server;
-  server = new EthernetServer(port);
-  server->begin();
-  ETH_DEBUG_PRINTLN("TCP server listening on port %d", port);
+  IPAddress ip = Ethernet.localIP();
+  IPAddress gw = Ethernet.gatewayIP();
+  IPAddress sn = Ethernet.subnetMask();
+  ETH_DEBUG_PRINTLN("IP %d.%d.%d.%d  GW %d.%d.%d.%d  MASK %d.%d.%d.%d",
+                    ip[0], ip[1], ip[2], ip[3], gw[0], gw[1], gw[2], gw[3],
+                    sn[0], sn[1], sn[2], sn[3]);
 }
 
 // ---------- public methods
@@ -138,6 +144,14 @@ size_t SerialEthernetInterface::checkRecvFrame(uint8_t dest[]) {
     Ethernet.maintain();
     _last_maintain = millis();
   }
+
+#if ETH_DEBUG_LOGGING
+  // reprint status periodically so it's visible regardless of when you connect the terminal
+  if (millis() - _last_status > ETH_STATUS_INTERVAL) {
+    logStatus();
+    _last_status = millis();
+  }
+#endif
 
   // accept() returns each newly-connected client exactly once
   EthernetClient newClient = server->accept();
